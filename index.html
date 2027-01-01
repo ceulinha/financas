@@ -1,0 +1,118 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minhas Finanças</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0b5d57">
+<style>
+:root{color-scheme:light;--bg:#f3f6f5;--s:#fff;--t:#14201f;--m:#5f706e;--l:#dce5e3;--p:#0b5d57;--on:#fff;--ok:#1b7f45;--no:#bb3328}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1716;--s:#18231f;--t:#e4eeec;--m:#96aaa7;--l:#2b3a37;--p:#6fd3c5;--on:#04302b;--ok:#6cd694;--no:#ff9086}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px Roboto,system-ui,sans-serif;padding-bottom:140px}
+header{position:sticky;top:0;background:var(--p);color:var(--on);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+header button{background:none;color:inherit;border:0;font-size:22px;padding:4px 14px}
+main{padding:12px;max-width:900px;margin:auto}h2{font-size:16px;margin:18px 4px 8px}
+.box{background:var(--s);border-radius:16px;padding:4px 14px}.row{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--l);align-items:center;cursor:pointer}.row:last-child{border:0}
+small{color:var(--m);display:block}.ok{color:var(--ok)}.no{color:var(--no)}.big{font-size:32px;font-weight:700}
+progress{width:100%;height:6px;accent-color:var(--p)}
+button,input,select{font:inherit;color:inherit}.btn{background:var(--p);color:var(--on);border:0;border-radius:24px;padding:10px 18px;margin:4px 4px 4px 0}
+.fab{position:fixed;right:18px;bottom:82px;width:58px;height:58px;border-radius:18px;font-size:30px;z-index:3}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--s);border-top:1px solid var(--l);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:16px 0;font-size:13px;color:var(--m)}nav .on{color:var(--p);font-weight:700;box-shadow:inset 0 3px var(--p)}
+.scroll{overflow:auto;background:var(--s);border-radius:12px}table{border-collapse:collapse;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{padding:8px 10px;border-bottom:1px solid var(--l);text-align:right}td:first-child,th:first-child{position:sticky;left:0;background:var(--s);text-align:left}
+dialog{border:0;border-radius:20px;background:var(--s);color:var(--t);width:min(94vw,420px);padding:18px}label{display:block;margin:10px 0;color:var(--m)}
+dialog input,dialog select{width:100%;padding:10px;border:1px solid var(--l);border-radius:10px;background:var(--bg);color:var(--t);margin-top:4px}
+</style></head><body>
+<header><button onclick="move(-1)" aria-label="Anterior">‹</button><b id="title"></b><button onclick="move(1)" aria-label="Próximo">›</button></header>
+<main id="main"></main><button class="btn fab" onclick="txForm()" aria-label="Lançar">+</button><nav id="nav"></nav><dialog id="dlg"></dialog>
+<script>
+const KEY='financas1',$=s=>document.querySelector(s);
+let db;try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+db=db||{items:{},url:'',pass:''};
+const I=db.items;
+function seed(id,o){if(!I[id])I[id]={id,u:0,...o}}
+'Água,Luz,Internet,Financiamento casa,Mercado,Combustível,Estudos,Manutenção carro,Manutenção moto,Academia,Cartão A,Cartão B,Lazer/Restaurantes,Cabelo,Saúde,Documentos carro,Documentos moto,Documentos casa,Pessoais,Outros,Filho,Investimentos'.split(',').forEach((n,i)=>seed('c'+i,{t:'cat',n,k:'D',o:0}));
+'Salário A,Salário B,13º salário A,13º salário B,Férias A,Férias B,Outras receitas'.split(',').forEach((n,i)=>seed('r'+i,{t:'cat',n,k:'R',o:0}));
+'Carteira,Conta A,Conta B'.split(',').forEach((n,i)=>seed('a'+i,{t:'acc',n,o:0}));
+const all=t=>Object.values(I).filter(x=>x.t===t&&!x.x);
+const name=id=>I[id]?I[id].n:'?';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num=s=>{s=String(s).replace(/[^\d,.-]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return Math.round((+s||0)*100)/100};
+const br=d=>d?d.split('-').reverse().join('/'):'';
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const sum=a=>a.reduce((s,x)=>s+Math.round(x.v*100),0)/100;
+let month=today().slice(0,7),tab='Resumo',filter='';
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Não foi possível salvar neste aparelho.')}};
+let timer;
+function save(...list){list.forEach(o=>{o.u=Date.now();I[o.id]=o});store();render();clearTimeout(timer);timer=setTimeout(sync,2000)}
+const addM=(ym,n)=>{let[y,m]=ym.split('-').map(Number);const d=new Date(Date.UTC(y,m-1+n,1));return d.toISOString().slice(0,7)};
+function move(n){month=addM(month,tab==='Tabela'||tab==='Contas'?n*12:n);render()}
+const txs=()=>all('tx'),inM=(m)=>txs().filter(x=>x.d.startsWith(m)&&x.c!=='transf');
+const kind=x=>I[x.c]?.k;
+const budget=(c,m)=>{const b=I['b:'+c+':'+m];return b&&!b.x?b.v:I[c].o||0};
+function balance(a,m){let s=Math.round(a.o*100);txs().forEach(x=>{if(!x.p||(x.pd||x.d).slice(0,7)>m)return;const v=Math.round(x.v*100);
+if(x.c==='transf'){if(x.a===a.id)s-=v;if(x.a2===a.id)s+=v}else if(x.a===a.id)s+=kind(x)==='R'?v:-v});return s/100}
+const line=x=>{const late=!x.p&&x.d<today(),title=x.c==='transf'?name(x.a)+' para '+name(x.a2):name(x.c);
+return `<div class="row" onclick="txForm('${x.id}')"><span>${esc(title)}<small>${esc(x.n||'')} ${br(x.d)} ${x.p?'✓ '+(kind(x)==='R'?'recebido ':'pago ')+br(x.pd):late?'<b class="no">atrasado</b>':'pendente'}</small></span><span class="${kind(x)==='R'?'ok':''}">${fmt(x.v)}${x.p?'':`<br><button class="btn" onclick="event.stopPropagation();txForm('${x.id}',1)">Baixar</button>`}</span></div>`};
+const box=h=>`<div class="box">${h||'<div class="row"><small>Nada aqui ainda. Toque em + para lançar.</small></div>'}</div>`;
+const views={
+Resumo(){const m=inM(month),rec=sum(m.filter(x=>kind(x)==='R')),des=m.filter(x=>kind(x)==='D');
+let prev=0,exp=0;const cats=all('cat').filter(c=>c.k==='D').map(c=>{const r=sum(des.filter(x=>x.c===c.id)),b=budget(c.id,month);prev+=b;exp+=Math.max(b,r);
+return `<div class="row" onclick="budForm('${c.id}')"><span style="flex:1">${esc(c.n)}<small class="${b&&r>b?'no':''}">${fmt(r)} de ${fmt(b)}${b?(r>b?' · acima '+fmt(r-b):' · resta '+fmt(b-r)):''}</small><progress max="${b||1}" value="${b?Math.min(r,b):0}"></progress></span></div>`}).join('');
+const pend=txs().filter(x=>!x.p&&x.d.slice(0,7)<=month).sort((a,b)=>a.d.localeCompare(b.d));
+return `<div class="box" style="padding:16px">Sobra esperada no mês<div class="big ${rec-exp<0?'no':'ok'}">${fmt(rec-exp)}</div>
+<small>Receitas ${fmt(rec)} · Despesas lançadas ${fmt(sum(des))} · Previsão ${fmt(prev)}</small></div>
+<h2>A pagar ou receber</h2>${box(pend.map(line).join(''))}<h2>Previsto x realizado</h2><small>Toque na categoria para definir a previsão.</small>${box(cats)}`},
+Lançamentos(){return `<input id="q" placeholder="Buscar" value="${esc(filter)}" oninput="filter=this.value;list()" style="width:100%;padding:12px;border-radius:24px;border:1px solid var(--l);background:var(--s);margin-bottom:10px"><div id="list"></div>`},
+Tabela(){const y=month.slice(0,4),ms=[...Array(12)].map((_,i)=>y+'-'+String(i+1).padStart(2,'0')),data=ms.map(inM);
+const head='<tr><th>Categoria</th>'+'Jan,Fev,Mar,Abr,Mai,Jun,Jul,Ago,Set,Out,Nov,Dez'.split(',').map(n=>`<th>${n}</th>`).join('')+'<th>Total</th></tr>';
+const row=(n,vals,b)=>`<tr><td>${b?'<b>'+esc(n)+'</b>':esc(n)}</td>${vals.map(v=>`<td class="${v<0?'no':''}">${v?fmt(v):'–'}</td>`).join('')}<td><b>${fmt(sum(vals.map(v=>({v}))))}</b></td></tr>`;
+let h=head;for(const[k,t]of[['R','Receitas'],['D','Despesas']]){Object.values(I).filter(c=>c.t==='cat'&&c.k===k).forEach(c=>{const v=data.map(d=>sum(d.filter(x=>x.c===c.id)));if(!c.x||v.some(Boolean))h+=row(c.n,v)});h+=row('Total '+t,data.map(d=>sum(d.filter(x=>kind(x)===k))),1)}
+h+=row('Resultado',data.map(d=>(Math.round(sum(d.filter(x=>kind(x)==='R'))*100)-Math.round(sum(d.filter(x=>kind(x)==='D'))*100))/100),1);
+h+=row('Despesa prevista',ms.map(m=>sum(all('cat').filter(c=>c.k==='D').map(c=>({v:budget(c.id,m)})))),1);
+return `<div class="scroll"><table>${h}</table></div>`},
+Contas(){const y=month.slice(0,4),accs=all('acc'),ms=[...Array(12)].map((_,i)=>y+'-'+String(i+1).padStart(2,'0'));
+return `<h2>Saldo até o mês atual</h2>${box(accs.map(a=>`<div class="row" onclick="accForm('${a.id}')"><span>${esc(a.n)}</span><b>${fmt(balance(a,today().slice(0,7)))}</b></div>`).join(''))}
+<button class="btn" onclick="txForm(null,0,1)">Transferir entre contas</button><button class="btn" onclick="accForm()">Nova conta</button>
+<h2>Saldo no fim de cada mês</h2><div class="scroll"><table><tr><th>Mês</th>${accs.map(a=>`<th>${esc(a.n)}</th>`).join('')}<th>Total</th></tr>${ms.map(m=>{const v=accs.map(a=>balance(a,m));return `<tr><td>${br(m)}</td>${v.map(x=>`<td>${fmt(x)}</td>`).join('')}<td><b>${fmt(sum(v.map(v=>({v}))))}</b></td></tr>`}).join('')}</table></div>`},
+Ajustes(){const cats=k=>box(all('cat').filter(c=>c.k===k).map(c=>`<div class="row" onclick="catForm('${c.id}')"><span>${esc(c.n)}</span><small>editar</small></div>`).join(''));
+return `<h2>Google Drive</h2><button class="btn" onclick="syncForm()">Configurar</button><button class="btn" onclick="sync(1)">Sincronizar agora</button><small>${db.last?'Última: '+db.last:'Ainda não sincronizado'}</small>
+<h2>Cópia de segurança</h2><button class="btn" onclick="backup()">Exportar</button><button class="btn" onclick="restore()">Importar</button>
+<h2>Categorias</h2><button class="btn" onclick="catForm()">Nova categoria</button><h2>Despesas</h2>${cats('D')}<h2>Receitas</h2>${cats('R')}`}};
+function list(){const q=filter.toLowerCase();$('#list').innerHTML=box(txs().filter(x=>x.d.startsWith(month)&&(name(x.c)+' '+x.n+' '+name(x.a)).toLowerCase().includes(q)).sort((a,b)=>b.d.localeCompare(a.d)).map(line).join(''))}
+function render(){$('#title').textContent=tab==='Ajustes'?'Ajustes':tab==='Tabela'||tab==='Contas'?month.slice(0,4):new Date(month+'-15').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+$('#main').innerHTML=views[tab]();if(tab==='Lançamentos')list();
+$('#nav').innerHTML=Object.keys(views).map(v=>`<button class="${v===tab?'on':''}" onclick="tab='${v}';render()">${v==='Lançamentos'?'Lançados':v}</button>`).join('')}
+// fields: [key,label,type,value,options]
+function form(title,fields,ok,del){const d=$('#dlg');d.innerHTML=`<form method="dialog"><h2>${title}</h2>${fields.map(([k,l,t,v,o])=>`<label>${l}${t==='select'?`<select name="${k}">${o.map(([a,b])=>`<option value="${a}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select>`:`<input name="${k}" type="${t}" value="${esc(v)}" ${t==='text'&&/valor|previs|saldo/i.test(l)?'inputmode="decimal"':''}>`}</label>`).join('')}
+<button class="btn">Salvar</button><button type="button" class="btn" id="no">Cancelar</button>${del?'<button type="button" class="btn" id="del">Excluir</button>':''}</form>`;
+d.querySelector('form').onsubmit=e=>{e.preventDefault();if(ok(Object.fromEntries(new FormData(e.target)))!==false)d.close()};
+d.querySelector('#no').onclick=()=>d.close();if(del)d.querySelector('#del').onclick=()=>{if(del()!==false)d.close()};d.showModal()}
+const opts=l=>l.map(x=>[x.id,x.n]);
+function txForm(id,pay,transf){const x=id?{...I[id]}:{id:uid(),t:'tx',d:today().startsWith(month)?today():month+'-01',v:'',c:transf?'transf':'c4',a:'a0',a2:'a1',n:'',p:true,pd:today()};
+const tr=x.c==='transf';if(pay){x.p=true;x.pd=today()}
+const f=[['v','Valor (R$)','text',x.v===''?'':String(x.v).replace('.',',')],...(tr?[['a','Da conta','select',x.a,opts(all('acc'))],['a2','Para a conta','select',x.a2,opts(all('acc'))]]:[['c','Categoria','select',x.c,all('cat').map(c=>[c.id,(c.k==='R'?'Receita: ':'')+c.n])],['a','Conta','select',x.a,opts(all('acc'))]]),
+['d',tr?'Data':'Data ou vencimento','date',x.d],['p','Situação','select',x.p?'1':'0',[['1','Pago / recebido'],['0','Pendente (futuro)']]],['pd','Data do pagamento','date',x.pd||today()],['n','Descrição','text',x.n]];
+if(!id&&!tr)f.push(['rep','Repetir por quantos meses (gasto fixo: 12)','number',1]);
+if(x.g)f.push(['all','Aplicar alteração','select','0',[['0','Só este'],['1','Este e os próximos pendentes']]]);
+form(tr?'Transferência':id?'Editar lançamento':'Novo lançamento',f,r=>{const v=num(r.v);if(v<=0||!r.d){alert('Informe valor e data.');return false}
+const o={...x,v,a:r.a,d:r.d,n:r.n,p:r.p==='1',pd:r.p==='1'?r.pd:''};if(tr)o.a2=r.a2;else o.c=r.c;
+const out=[o],rep=Math.min(+r.rep||1,120);
+if(rep>1){o.g=uid();const day=+r.d.slice(8);for(let i=1;i<rep;i++){const m=addM(r.d.slice(0,7),i),[Y,M]=m.split('-');out.push({...o,id:uid(),d:m+'-'+String(Math.min(day,new Date(+Y,+M,0).getDate())).padStart(2,'0'),p:false,pd:''})}}
+if(r.all==='1')txs().filter(y=>y.g===x.g&&y.d>I[id].d&&!y.p).forEach(y=>out.push({...y,v,c:o.c,a:o.a,n:o.n}));
+save(...out)},id&&(()=>{if(!confirm('Excluir lançamento?'))return false;const out=[{...I[id],x:1}];if(x.g&&confirm('Excluir também os próximos pendentes desta repetição?'))txs().filter(y=>y.g===x.g&&y.d>I[id].d&&!y.p).forEach(y=>out.push({...y,x:1}));save(...out)}))}
+function catForm(id){const c=id?{...I[id]}:{id:uid(),t:'cat',n:'',k:'D',o:0};
+form('Categoria',[['n','Nome','text',c.n],['k','Tipo','select',c.k,[['D','Despesa'],['R','Receita']]],['o','Previsão mensal padrão (R$)','text',String(c.o).replace('.',',')]],r=>{if(!r.n.trim())return false;save({...c,n:r.n.trim(),k:r.k,o:num(r.o)})},id&&(()=>{if(!confirm('Excluir categoria? Os lançamentos são mantidos.'))return false;save({...c,x:1})}))}
+function budForm(c){form('Previsão: '+esc(name(c)),[['v','Valor previsto (R$)','text',String(budget(c,month)).replace('.',',')],['w','Vale para','select','all',[['all','Todos os meses'],['one','Só este mês']]]],r=>{const v=num(r.v),b={id:'b:'+c+':'+month,t:'bud',v};
+if(r.w==='one')save(b);else save({...I[c],o:v},{...b,x:1})})}
+function accForm(id){const a=id?{...I[id]}:{id:uid(),t:'acc',n:'',o:0};
+form('Conta',[['n','Nome','text',a.n],['o','Saldo inicial (R$)','text',String(a.o).replace('.',',')]],r=>{if(!r.n.trim())return false;save({...a,n:r.n.trim(),o:num(r.o)})},id&&(()=>{if(txs().some(x=>x.a===id||x.a2===id)){alert('Há lançamentos nesta conta. Mude-os antes de excluir.');return false}save({...a,x:1})}))}
+function syncForm(){form('Google Drive',[['url','Endereço do script (termina em /exec)','url',db.url],['pass','Senha','password',db.pass]],r=>{db.url=r.url.trim();db.pass=r.pass;store();setTimeout(()=>sync(1),100)})}
+function merge(list){list.forEach(o=>{if(o&&o.id&&(!I[o.id]||o.u>I[o.id].u))I[o.id]=o})}
+async function sync(show){if(!db.url){if(show===1)alert('Configure o Google Drive primeiro.');return}
+try{const r=await(await fetch(db.url,{method:'POST',body:JSON.stringify({pass:db.pass,items:Object.values(I)})})).json();
+if(!r.items)throw new Error(r.error);merge(r.items);db.last=new Date().toLocaleString('pt-BR');store();if(!$('#dlg').open)render();if(show===1)alert('Sincronizado.')}
+catch(e){if(show===1)alert('Não sincronizou. Confira a internet, o endereço e a senha. '+e.message)}}
+function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.values(I))],{type:'application/json'}));a.download='financas-'+today()+'.json';a.click()}
+function restore(){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{try{merge(JSON.parse(await i.files[0].text()));store();render();alert('Importado.')}catch(e){alert('Arquivo inválido.')}};i.click()}
+render();sync();addEventListener('online',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
